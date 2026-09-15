@@ -1,0 +1,34 @@
+seed: 42
+
+model:
+  model_size: light
+  use_temporal_delta: true
+
+data:
+  train_root: /path/to/acdc/database/training
+  test_root: /path/to/acdc/database/testing
+  val_per_group: 2
+  target_shape: [16, 128, 128]
+  seq_len: 7
+  train_jitter: true
+  jitter_range: 1
+  split_output_dir: outputs/splits_light
+
+loader:
+  batch_size: 1
+  num_workers: 4
+  pin_memory: true
+  persistent_workers: true
+
+loss:
+  window_size: 9
+  smoothness_weight: 1.0
+  eps: 1.0e-5
+
+training:
+  epochs: 100
+  learning_rate: 1.0e-4
+
+output:
+  checkpoint_dir: outputs/checkpoints_light
+  report_dir: outputs/reports_light
