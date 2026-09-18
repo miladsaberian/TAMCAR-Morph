@@ -135,12 +135,6 @@ TAMCAR-Morph: A Temporal-Context-Aware Mamba-Based Framework for 3D Cardiac Defo
 
 The accompanying paper describes the method, including the ED/ES temporal windows, temporal-first bottleneck ordering, BTMF, normalized temporal difference, hierarchical displacement decoder, spatial transformation, and unsupervised LNCC/smoothness objective.
 
-## Related repositories
-
-- SegMamba: https://github.com/ge-xing/SegMamba
-- FractMorph: https://github.com/shayankebriti/FractMorph
-- Mamba: https://github.com/state-spaces/mamba
-- causal-conv1d: https://github.com/Dao-AILab/causal-conv1d
 
 ## Inference on one ACDC patient
 
