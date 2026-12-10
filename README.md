@@ -1,6 +1,6 @@
 # TAMCAR-Morph
 
-TAMCAR-Morph is a temporal-context-aware Mamba-based framework for 3D cardiac deformable registration on the ACDC cine-MRI dataset.
+TAMCAR-Morph is a temporal-context-aware Mamba-based framework for 3D cardiac deformable registration. The same model input interface supports both ACDC and M&Ms cine-MRI datasets; select the dataset in the YAML configuration.
 
 ![TAMCAR-Morph](figures/TAMCAR-Morph.jpg)
 
@@ -33,26 +33,58 @@ The vendored CUDA extensions must be built in an environment with a compatible N
 bash scripts/install.sh
 ```
 
-The installation script installs the local `causal_conv1d` and `mamba_ssm` packages directly from `external/` and then installs TAMCAR-Morph. No `sys.path` changes, Kaggle-specific wheels, or runtime patching are required.
+The installation script installs the local `causal_conv1d` and `mamba_ssm` packages directly from `external/` and then installs TAMCAR-Morph. No `sys.path` changes or runtime patching are required.
 
 The tested environment used Python 3.12 and PyTorch 2.8.0 with CUDA 12.6. Exact GPU/CUDA build compatibility should be checked on the target machine before training.
 
 ## Data
 
-The code expects the ACDC directory layout:
+Choose the dataset with `data.dataset` in `configs/base.yaml` or `configs/light.yaml`:
+
+For ACDC:
+
+```yaml
+data:
+  dataset: ACDC
+```
+
+For M&Ms:
+
+```yaml
+data:
+  dataset: M&Ms
+```
+
+Both values are plain YAML strings; quotation marks are optional. The loader normalizes the value to lowercase before selecting the dataset, so `ACDC` and `M&Ms` are both accepted as written.
+
+### ACDC directory layout
 
 ```text
 ACDC/
-├── database/
-│   ├── training/
-│   │   ├── patient001/
-│   │   └── ...
-│   └── testing/
-│       ├── patient101/
-│       └── ...
+└── database/
+    ├── training/
+    │   ├── patient001/
+    │   └── ...
+    └── testing/
+        ├── patient101/
+        └── ...
 ```
 
-Set `train_root` and `test_root` in `configs/base.yaml` or `configs/light.yaml`.
+Set `train_root` and `test_root` to the corresponding directories. If NIfTI spatial units are unknown, `acdc_assume_mm` remains `false` by default; set it to `true` only after verifying that the source spacing is in millimetres.
+
+### M&Ms directory layout
+
+Set `mnms_root` to the dataset root (the directory containing `Training/`, `Validation/`, and `Testing/`). The loader uses the following default split folder names, which can be overridden in the same YAML file:
+
+```text
+MnM/
+├── Training/
+│   └── Labeled/
+├── Validation/
+└── Testing/
+```
+
+Set `mnms_metadata_csv` to the official metadata CSV. When it is `null`, the loader looks for `211230_MnMs_Dataset_information_diagnosis_opendataset.csv` directly inside `mnms_root`. The default preprocessing is `xy_align`; alternatives are `native` and `xyz_align`. `mnms_target_xy_spacing` and `mnms_target_z_spacing` configure the resampling targets. The M&Ms loader remaps its LV/RV IDs to the ACDC class convention before evaluation, so model-facing shapes remain `[T,1,16,128,128]` for both datasets.
 
 The current experiment configuration uses:
 - spatial size: `16 × 128 × 128`
@@ -60,9 +92,11 @@ The current experiment configuration uses:
 - ED window centered exactly at ED
 - ES window with optional training-time jitter of at most one frame
 - per-frame min-max intensity normalization
-- group-stratified train/validation splitting with two validation subjects per pathology group
+- for ACDC, group-stratified train/validation splitting with two validation subjects per pathology group; M&Ms uses its provided train/validation/test folders
 
 ## Training
+
+For ACDC, configure `data.dataset: ACDC` and set `train_root` and `test_root`:
 
 ```bash
 python scripts/train.py --config configs/base.yaml
@@ -73,6 +107,8 @@ For the lightweight configuration:
 ```bash
 python scripts/train.py --config configs/light.yaml
 ```
+
+For M&Ms, set `data.dataset: M&Ms`, `data.mnms_root`, and (if needed) `data.mnms_metadata_csv` in the selected YAML configuration, then run the same training command. Keep machine-specific dataset and output paths in a local configuration file rather than committing them to the repository.
 
 Checkpoints are written to the configured output directory as `best_loss.pt`, `best_dice.pt`, and `last.pt`.
 
@@ -85,7 +121,31 @@ python scripts/evaluate.py \
   --output outputs/reports/tamcar_report.csv
 ```
 
-The evaluation report includes LV, myocardium, RV, average and whole-heart Dice scores, folding rate based on non-positive Jacobian determinants, and Jacobian standard deviation.
+Use the matching configuration and checkpoint for the selected dataset and model size. The evaluation report includes LV, myocardium, RV, average and whole-heart Dice scores, per-structure and mean HD95 (mm), folding rate based on non-positive Jacobian determinants, and Jacobian standard deviation.
+
+All metric functions, including HD95, are kept together in `tamcar_morph/metrics/registration.py`. HD95 follows the supplied pooled bidirectional 3-D surface-distance implementation: 6-neighbour surface extraction, physical spacing in `[D,H,W]` order, and a pooled 95th percentile. Empty structures raise an error because their HD95 is undefined. The pre-existing Dice and Jacobian/folding implementations are unchanged.
+
+## Inference
+
+For ACDC, set `data.dataset: ACDC` and provide a patient directory:
+
+```bash
+python scripts/infer.py \
+  --config configs/base.yaml \
+  --checkpoint outputs/checkpoints/best_dice.pt \
+  --patient-dir /path/to/patientXXX \
+  --output-dir outputs/inference
+```
+
+For M&Ms, set `data.dataset: M&Ms` and `data.mnms_root` in the YAML file, then pass a patient ID from the configured M&Ms test split. Omitting `--patient-id` selects the first patient in that split:
+
+```bash
+python scripts/infer.py \
+  --config configs/base.yaml \
+  --checkpoint outputs/checkpoints/best_dice.pt \
+  --patient-id <MNM_PATIENT_ID> \
+  --output-dir outputs/inference
+```
 
 ## Model components
 
@@ -134,17 +194,6 @@ The `RegistrationEncoder` is inspired by and adapted from SegMamba rather than b
 TAMCAR-Morph: A Temporal-Context-Aware Mamba-Based Framework for 3D Cardiac Deformable Registration.
 
 The accompanying paper describes the method, including the ED/ES temporal windows, temporal-first bottleneck ordering, BTMF, normalized temporal difference, hierarchical displacement decoder, spatial transformation, and unsupervised LNCC/smoothness objective.
-
-
-## Inference on one ACDC patient
-
-```bash
-python scripts/infer.py \
-  --config configs/base.yaml \
-  --checkpoint outputs/checkpoints/best_dice.pt \
-  --patient-dir /path/to/patientXXX \
-  --output-dir outputs/inference
-```
 
 ## Reproducibility
 

@@ -16,6 +16,7 @@ class ACDC_Dual_Sequence_Dataset(Dataset):
         mode="train",
         use_jitter=True,
         jitter_range=1,
+        assume_mm=False,
     ):
         super().__init__()
         if seq_len < 1 or seq_len % 2 == 0:
@@ -29,22 +30,49 @@ class ACDC_Dual_Sequence_Dataset(Dataset):
         self.mode = str(mode).lower()
         self.use_jitter = bool(use_jitter)
         self.jitter_range = int(jitter_range)
+        self.assume_mm = bool(assume_mm)
         self.half_win = self.seq_len // 2
 
     def __len__(self):
         return len(self.patient_list)
 
-    def _load_nifti(self, path, is_mask=False):
+    def _load_nifti(self, path, is_mask=False, return_spacing=False):
         if not os.path.exists(path):
             raise FileNotFoundError(path)
-        data = nib.load(path).get_fdata()
+        nii = nib.load(path)
+        data = nii.get_fdata()
         if data.ndim == 4:
             data = np.transpose(data, (3, 2, 0, 1))
         elif data.ndim == 3:
             data = np.transpose(data, (2, 0, 1))
         else:
             raise ValueError(f"Expected 3D or 4D NIfTI data, got {data.shape}.")
-        return data.astype(np.int16 if is_mask else np.float32)
+        data = data.astype(np.int16 if is_mask else np.float32)
+        if return_spacing:
+            return data, self._spacing_dhw_from_nifti(nii, path)
+        return data
+
+    def _spacing_dhw_from_nifti(self, nii, path):
+        """Return physical spacing in the loader's [D,H,W]=[Z,X,Y] order."""
+        unit = nii.header.get_xyzt_units()[0]
+        factors = {"mm": 1.0, "meter": 1000.0, "micron": 0.001}
+        if unit not in factors and not (unit == "unknown" and self.assume_mm):
+            raise ValueError(
+                f"{path}: spatial units are {unit!r}. Verify units, or set "
+                "data.acdc_assume_mm=true only when the source data are known to be mm."
+            )
+        factor = factors.get(unit, 1.0)
+        affine_mm = np.asarray(nii.affine, dtype=float).copy()
+        affine_mm[:3, :] *= factor
+        basis = affine_mm[:3, :3]
+        spacing_xyz = np.linalg.norm(basis, axis=0)
+        if not np.all(np.isfinite(affine_mm)) or np.any(spacing_xyz <= 0):
+            raise ValueError(f"{path}: invalid affine or voxel spacing.")
+        directions = basis / spacing_xyz
+        if not np.allclose(directions.T @ directions, np.eye(3), atol=1e-5):
+            raise ValueError(f"{path}: sheared grid; resample onto an orthogonal grid first.")
+        # NIfTI [X,Y,Z] is transposed to network [D,H,W]=[Z,X,Y].
+        return tuple(float(x) for x in spacing_xyz[[2, 0, 1]])
 
     @staticmethod
     def _center_crop_or_pad(volume, target_shape):
@@ -124,7 +152,9 @@ class ACDC_Dual_Sequence_Dataset(Dataset):
         cine_files = sorted(glob.glob(os.path.join(patient_dir, "*4d.nii*")))
         if not cine_files:
             raise FileNotFoundError(f"No 4D cine volume found in {patient_dir}.")
-        cine = self._load_nifti(cine_files[0], is_mask=False)
+        cine, voxel_spacing_dhw = self._load_nifti(
+            cine_files[0], is_mask=False, return_spacing=True
+        )
         num_frames = cine.shape[0]
 
         if not 0 <= ed_idx < num_frames or not 0 <= es_idx < num_frames:
@@ -159,4 +189,5 @@ class ACDC_Dual_Sequence_Dataset(Dataset):
             "jitter_shift": shift,
             "fixed_t_idxs": torch.tensor(fixed_t_idxs, dtype=torch.long),
             "moving_t_idxs": torch.tensor(moving_t_idxs, dtype=torch.long),
+            "voxel_spacing_dhw": torch.tensor(voxel_spacing_dhw, dtype=torch.float32),
         }
