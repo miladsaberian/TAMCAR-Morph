@@ -1,6 +1,6 @@
 # TAMCAR-Morph
 
-TAMCAR-Morph is a temporal-context-aware Mamba-based framework for 3D cardiac deformable registration. The same model input interface supports both ACDC and M&Ms cine-MRI datasets; select the dataset in the YAML configuration.
+TAMCAR-Morph is a temporal-context-aware Mamba-based framework for 3D cardiac deformable registration. The same model input interface supports both ACDC and M&Ms cine-MRI datasets.
 
 ![TAMCAR-Morph](figures/TAMCAR-Morph.jpg)
 
