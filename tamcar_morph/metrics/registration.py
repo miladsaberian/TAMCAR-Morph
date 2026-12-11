@@ -1,6 +1,8 @@
 import numpy as np
 import torch
 import torch.nn.functional as F
+from scipy.ndimage import binary_erosion, distance_transform_edt
+from scipy.ndimage import generate_binary_structure
 
 
 def compute_dice(gt, pred):
@@ -52,3 +54,63 @@ def hard_dice_per_class(pred, target, num_classes=4, eps=1e-6):
         denominator = p.sum(dim=(1, 2, 3)) + t.sum(dim=(1, 2, 3))
         scores.append(((2.0 * intersection + eps) / (denominator + eps)).mean())
     return torch.stack(scores)
+
+
+# HD95 implementation copied from the supplied acdc_hd95.py reference.
+# All arrays use the network's [D, H, W] axis order and spacing in mm.
+LABELS = {1: "RV cavity", 2: "Myocardium", 3: "LV cavity"}
+
+
+def validate_segmentation(array):
+    """Reject probabilities, fractional labels and unexpected label IDs."""
+    array = np.asarray(array)
+    if array.ndim != 3 or not np.all(np.isfinite(array)):
+        raise ValueError("Expected a finite 3-D segmentation.")
+    if not np.array_equal(array, np.rint(array)):
+        raise ValueError(
+            "Fractional labels: warp segmentations with nearest neighbour."
+        )
+    if not np.all(np.isin(array, (0, 1, 2, 3))):
+        raise ValueError("Expected ACDC labels 0, 1, 2, 3.")
+    return array.astype(np.uint8)
+
+
+def surface_hd95_mm(mask_a, mask_b, spacing_mm):
+    """One binary structure: pooled symmetric surface HD95, in mm."""
+    a, b = np.asarray(mask_a, dtype=bool), np.asarray(mask_b, dtype=bool)
+    spacing = np.asarray(spacing_mm, dtype=float)
+    if a.ndim != 3 or a.shape != b.shape:
+        raise ValueError("Masks must have the same 3-D shape and aligned geometry.")
+    if (
+        spacing.shape != (3,)
+        or not np.all(np.isfinite(spacing))
+        or np.any(spacing <= 0)
+    ):
+        raise ValueError("Provide three positive spacings in array-axis order.")
+    if not a.any() or not b.any():
+        raise ValueError("HD95 undefined: at least one mask is empty.")
+    connectivity = generate_binary_structure(3, 1)
+    surface_a = a ^ binary_erosion(a, structure=connectivity, border_value=0)
+    surface_b = b ^ binary_erosion(b, structure=connectivity, border_value=0)
+    # EDT gives the distance to the nearest zero, hence invert the surface.
+    a_to_b = distance_transform_edt(~surface_b, sampling=spacing)[surface_a]
+    b_to_a = distance_transform_edt(~surface_a, sampling=spacing)[surface_b]
+    return float(np.percentile(np.concatenate((a_to_b, b_to_a)), 95))
+
+
+def acdc_hd95(fixed_seg, warped_moving_seg, spacing_mm):
+    """Evaluate aligned arrays; caller must ensure shared physical geometry."""
+    fixed = validate_segmentation(fixed_seg)
+    warped = validate_segmentation(warped_moving_seg)
+    scores = {}
+    for label, name in LABELS.items():
+        try:
+            scores[name] = surface_hd95_mm(
+                fixed == label, warped == label, spacing_mm
+            )
+        except ValueError as exc:
+            raise ValueError(f"Label {label} ({name}): {exc}") from exc
+    return {
+        "per_structure_mm": scores,
+        "mean_hd95_mm": float(np.mean(list(scores.values()))),
+    }
