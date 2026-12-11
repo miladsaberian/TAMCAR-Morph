@@ -35,7 +35,6 @@ def evaluate_test_set(model, test_loader, device):
             "Myo_Dice": d_myo * 100,
             "RV_Dice": d_rv * 100,
             "Avg_Dice": np.mean([d_lv, d_myo, d_rv]) * 100,
-            "Whole_Dice": compute_dice(fixed_gt > 0, warped_gt > 0) * 100,
             "RV_HD95_mm": per_structure_hd95["RV cavity"],
             "Myo_HD95_mm": per_structure_hd95["Myocardium"],
             "LV_HD95_mm": per_structure_hd95["LV cavity"],
