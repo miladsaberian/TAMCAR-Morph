@@ -5,8 +5,23 @@ model:
   use_temporal_delta: true
 
 data:
-  train_root: /path/to/acdc/database/training
-  test_root: /path/to/acdc/database/testing
+  # Select one dataset: ACDC or M&Ms.
+  dataset: ACDC  # or M&Ms
+  train_root: /path/to/ACDC/database/training
+  test_root: /path/to/ACDC/database/testing
+  # Only used when dataset is M&Ms. The CSV defaults to the standard file
+  # inside mnms_root when mnms_metadata_csv is null.
+  mnms_root: /path/to/MnM
+  mnms_metadata_csv: null
+  mnms_train_split: train_labeled
+  mnms_val_split: validation
+  mnms_test_split: test
+  mnms_preprocess_mode: xy_align  # native | xy_align | xyz_align
+  mnms_normalization: minmax     # minmax | robust_minmax
+  mnms_target_xy_spacing: [1.4843800067901611, 1.4843800067901611]
+  mnms_target_z_spacing: 10.0
+  mnms_strict_affine: true
+  mnms_verbose: true
   val_per_group: 2
   target_shape: [16, 128, 128]
   seq_len: 7
