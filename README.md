@@ -2,7 +2,7 @@
 
 [![PyTorch](https://img.shields.io/badge/PyTorch-2.8.0-brightgreen.svg)](https://pytorch.org/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![arXiv](https://img.shields.io/badge/arXiv-0000.00000-b31b1b.svg)](https://arxiv.org/abs/0000.00000)
+[![arXiv](https://img.shields.io/badge/arXiv-2612.18170-b31b1b.svg)](https://arxiv.org/abs/2612.18170)
 
 TAMCAR-Morph is a temporal-context-aware Mamba-based framework for 3D cardiac deformable registration. The same model input interface supports both ACDC and M&Ms cine-MRI datasets.
 
