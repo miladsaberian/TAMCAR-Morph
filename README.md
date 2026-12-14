@@ -6,6 +6,8 @@
 
 TAMCAR-Morph is a temporal-context-aware Mamba-based framework for 3D cardiac deformable registration. The same model input interface supports both ACDC and M&Ms cine-MRI datasets.
 
+[[Paper](https://arxiv.org/abs/2612.18170)] [[Code](https://github.com/miladsaberian/TAMCAR-Morph)]
+
 ![TAMCAR-Morph](figures/TAMCAR-Morph.jpg)
 
 The implementation follows the accompanying paper's formulation: temporal windows are centered on end-diastole (ED) and end-systole (ES), a shared Mamba-based spatial encoder extracts hierarchical features, the deepest feature sequences are processed by Bidirectional Temporal Mamba Fusion (BTMF) using temporal-first ordering, the central ED/ES representations are combined with a normalized temporal feature difference, and a hierarchical registration decoder predicts a dense 3D displacement field.
